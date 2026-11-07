@@ -1,5 +1,7 @@
 # systemone-mcp
 
+[![npm version](https://img.shields.io/npm/v/@es11225599/systemone-mcp.svg)](https://www.npmjs.com/package/@es11225599/systemone-mcp) [![npm downloads](https://img.shields.io/npm/dm/@es11225599/systemone-mcp.svg)](https://www.npmjs.com/package/@es11225599/systemone-mcp) [![license: MIT](https://img.shields.io/npm/l/@es11225599/systemone-mcp.svg)](https://github.com/es11225599/systemone-mcp/blob/main/LICENSE) [![node version](https://img.shields.io/node/v/@es11225599/systemone-mcp.svg)](https://www.npmjs.com/package/@es11225599/systemone-mcp)
+
 MCP server for any System One backend (Ollama nimble/tev/clef, TypeSafe jev, Kev, Laya).
 
 Exposes two stdio tools:
