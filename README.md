@@ -1,6 +1,6 @@
 # systemone-mcp
 
-[![npm version](https://img.shields.io/npm/v/@es11225599/systemone-mcp.svg)](https://www.npmjs.com/package/@es11225599/systemone-mcp) [![npm downloads](https://img.shields.io/npm/dm/@es11225599/systemone-mcp.svg)](https://www.npmjs.com/package/@es11225599/systemone-mcp) [![license: MIT](https://img.shields.io/npm/l/@es11225599/systemone-mcp.svg)](https://github.com/es11225599/systemone-mcp/blob/main/LICENSE) [![node version](https://img.shields.io/node/v/@es11225599/systemone-mcp.svg)](https://www.npmjs.com/package/@es11225599/systemone-mcp)
+[![npm version](https://img.shields.io/npm/v/@es11225599/systemone-mcp.svg)](https://www.npmjs.com/package/@es11225599/systemone-mcp) [![npm downloads](https://img.shields.io/npm/dm/@es11225599/systemone-mcp.svg)](https://www.npmjs.com/package/@es11225599/systemone-mcp) [![crates.io](https://img.shields.io/crates/v/systemone-mcp.svg)](https://crates.io/crates/systemone-mcp) [![license: MIT](https://img.shields.io/npm/l/@es11225599/systemone-mcp.svg)](https://github.com/es11225599/systemone-mcp/blob/main/LICENSE) [![node version](https://img.shields.io/node/v/@es11225599/systemone-mcp.svg)](https://www.npmjs.com/package/@es11225599/systemone-mcp)
 
 MCP server for any System One backend (Ollama nimble/tev/clef, TypeSafe jev, Kev, Laya). Available three ways:
 
@@ -105,7 +105,7 @@ rpx systemone-mcp@0.1.1
 rpx https://github.com/es11225599/systemone-mcp@v0.1.1
 ```
 
-The git form resolves against the existing `v0.1.1` tag; the crates.io form resolves once `systemone-mcp@0.1.1` has been published to crates.io by the release pipeline (see [Release & publish](#release--publish-maintainers)).
+The crate is published on [crates.io](https://crates.io/crates/systemone-mcp): the first form resolves `systemone-mcp@0.1.1` from there, and the second resolves the `v0.1.1` git tag (rpx always resolves a git spec to a definite commit SHA before building).
 
 MCP client config (`rpx` keeps stdout for JSON-RPC and passes `env` through to the server):
 
@@ -148,7 +148,7 @@ cargo build --release
 # binary: target/release/systemone-mcp  (target\release\systemone-mcp.exe on Windows)
 ```
 
-Or install it onto your `PATH`:
+Or install onto your `PATH` — from [crates.io](https://crates.io/crates/systemone-mcp), from this clone, or from git:
 
 ```bash
 cargo install systemone-mcp
@@ -290,7 +290,7 @@ Releases are manual: pushing a branch or tag does not publish anything and does 
 One-time setup:
 
 - npm: the trusted publisher must stay configured for workflow filename `publish-npm.yml`.
-- crates.io: create a crates.io API token and add it as the `CARGO_REGISTRY_TOKEN` secret under *Settings → Secrets and variables → Actions*. The token needs permission to publish `systemone-mcp` (for the first publish, a token with publish scope on new crates). Dry runs work without the secret.
+- crates.io: create a crates.io API token and add it as the `CARGO_REGISTRY_TOKEN` secret under *Settings → Secrets and variables → Actions*. The token needs permission to publish `systemone-mcp` (the crate is live at [crates.io/crates/systemone-mcp](https://crates.io/crates/systemone-mcp)). Dry runs work without the secret.
 
 ## Manual parity
 
