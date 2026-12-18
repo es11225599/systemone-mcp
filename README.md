@@ -2,9 +2,10 @@
 
 [![npm version](https://img.shields.io/npm/v/@es11225599/systemone-mcp.svg)](https://www.npmjs.com/package/@es11225599/systemone-mcp) [![npm downloads](https://img.shields.io/npm/dm/@es11225599/systemone-mcp.svg)](https://www.npmjs.com/package/@es11225599/systemone-mcp) [![license: MIT](https://img.shields.io/npm/l/@es11225599/systemone-mcp.svg)](https://github.com/es11225599/systemone-mcp/blob/main/LICENSE) [![node version](https://img.shields.io/node/v/@es11225599/systemone-mcp.svg)](https://www.npmjs.com/package/@es11225599/systemone-mcp)
 
-MCP server for any System One backend (Ollama nimble/tev/clef, TypeSafe jev, Kev, Laya). Available two ways:
+MCP server for any System One backend (Ollama nimble/tev/clef, TypeSafe jev, Kev, Laya). Available three ways:
 
 - **npm package** — run with `npx` or `bunx`; it ships a prebuilt Rust binary per supported platform and uses a small JS launcher (with a TypeScript fallback on other platforms)
+- **[rpx](https://github.com/es11225599/rpx)** — run the Rust server from crates.io or this repo with one command, like `npx`/`bunx` for Rust servers
 - **Rust binary** — a single native executable, no Node/Bun runtime required
 
 Both expose the same two stdio tools:
@@ -85,6 +86,57 @@ claude mcp add system-one \
   -- npx -y @es11225599/systemone-mcp
 ```
 
+### rpx (Rust servers, like npx/bunx)
+
+[`rpx`](https://github.com/es11225599/rpx) runs a Rust MCP server from its crates.io package or a git repo link with a single command — the `npx`/`bunx` equivalent for Rust servers. It downloads/clones once into a local cache, builds once with cargo, then spawns the binary with inherited stdio; later runs reuse the cache without invoking cargo.
+
+Prerequisites: `cargo`/`rustc` and `git` on `PATH`.
+
+Install `rpx` once:
+
+```bash
+cargo install rpx
+```
+
+Then run this server — from crates.io, pinned to an exact version, or pinned to this repo's `v0.1.1` tag:
+
+```bash
+rpx systemone-mcp@0.1.1
+rpx https://github.com/es11225599/systemone-mcp@v0.1.1
+```
+
+The git form resolves against the existing `v0.1.1` tag; the crates.io form resolves once `systemone-mcp@0.1.1` has been published to crates.io by the release pipeline (see [Release & publish](#release--publish-maintainers)).
+
+MCP client config (`rpx` keeps stdout for JSON-RPC and passes `env` through to the server):
+
+```json
+{
+  "mcpServers": {
+    "system-one": {
+      "command": "rpx",
+      "args": ["systemone-mcp@0.1.1"],
+      "env": {
+        "SYSTEMONE_BASE_URL": "http://localhost:11434",
+        "SYSTEMONE_MODEL": "nimble"
+      }
+    }
+  }
+}
+```
+
+With the git form, replace the argument with `"https://github.com/es11225599/systemone-mcp@v0.1.1"`.
+
+### Claude Code (rpx)
+
+```bash
+claude mcp add system-one \
+  -e SYSTEMONE_BASE_URL=http://localhost:11434 \
+  -e SYSTEMONE_MODEL=nimble \
+  -- rpx systemone-mcp@0.1.1
+```
+
+Always pin an exact version/tag as above. A bare `rpx systemone-mcp` or `@latest` resolves to the newest crates.io release at run time, and `@<branch>` follows the branch — what gets built can change between runs without a config change. The first run compiles the server; if that risks an MCP client's startup timeout, run `rpx systemone-mcp@0.1.1` once in a terminal to warm the cache. On Windows, if the first build fails with `LNK1104` on a deeply nested cache path, set `RPX_CACHE_DIR=C:\rpx-cache` and retry. See the rpx README for cache layout, `RPX_VERBOSE=1` diagnostics, and security notes.
+
 ### Rust native binary (optional, no Node runtime)
 
 Requires Rust 1.88+.
@@ -97,6 +149,10 @@ cargo build --release
 ```
 
 Or install it onto your `PATH`:
+
+```bash
+cargo install systemone-mcp
+```
 
 ```bash
 cargo install --path .
@@ -228,10 +284,13 @@ For TypeSafe cloud / Kev / Laya, set `SYSTEMONE_API_KEY` and point `SYSTEMONE_BA
 Releases are manual: pushing a branch or tag does not publish anything and does not create a GitHub Release.
 
 1. Bump the version in `package.json` and `Cargo.toml` (keep them equal), refresh `package-lock.json` if needed, and commit.
-2. From the Actions tab on `main`, run **Publish to npm** (`publish-npm.yml`) with `dry_run` left checked. It builds all platform binaries, checks versions, runs the smoke test, npm tests and packaging checks without side effects.
-3. Run it again with `dry_run` unchecked. The same workflow creates or updates GitHub Release `v<version>` with the binary archives and `SHA256SUMS`, then publishes `@es11225599/systemone-mcp@<version>` to npm via trusted publishing.
+2. From the Actions tab on `main`, run **Publish release** (`publish-npm.yml`) with `dry_run` left checked. It builds all platform binaries, checks versions, runs the smoke test, npm tests, packaging checks and `cargo publish --dry-run` without side effects.
+3. Run it again with `dry_run` unchecked. The same workflow publishes `systemone-mcp@<version>` to crates.io (skipped if that version is already on crates.io, so a re-run after a later failure is safe), creates or updates GitHub Release `v<version>` with the binary archives and `SHA256SUMS`, then publishes `@es11225599/systemone-mcp@<version>` to npm via trusted publishing.
 
-The npm trusted publisher must stay configured for workflow filename `publish-npm.yml`.
+One-time setup:
+
+- npm: the trusted publisher must stay configured for workflow filename `publish-npm.yml`.
+- crates.io: create a crates.io API token and add it as the `CARGO_REGISTRY_TOKEN` secret under *Settings → Secrets and variables → Actions*. The token needs permission to publish `systemone-mcp` (for the first publish, a token with publish scope on new crates). Until the secret is configured, re-run with the `publish_crates` input unchecked to release to GitHub + npm only.
 
 ## Manual parity
 

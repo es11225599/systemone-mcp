@@ -4,6 +4,12 @@
 # Prebuilt binaries staged into the npm package (built by the publish workflow)
 /binaries/
 
+# Release workflow scratch (crates.io packaging must not pick these up)
+/launcher.out
+/npm-pack.log
+/release-assets/
+/release-stage/
+
 # Logs
 logs
 *.log
