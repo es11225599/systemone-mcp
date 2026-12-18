@@ -1,7 +1,7 @@
 {
   "name": "@es11225599/systemone-mcp",
-  "version": "0.1.0",
-  "description": "stdio MCP server for any System One backend (Ollama nimble/tev/clef, TypeSafe jev, Kev, Laya). Run with npx or bunx, no build required.",
+  "version": "0.1.1",
+  "description": "stdio MCP server for any System One backend (Ollama nimble/tev/clef, TypeSafe jev, Kev, Laya). Runs the prebuilt Rust binary via npx or bunx, with a TypeScript fallback.",
   "keywords": [
     "mcp",
     "model-context-protocol",
@@ -28,9 +28,11 @@
     "url": "https://github.com/es11225599/systemone-mcp/issues"
   },
   "bin": {
-    "systemone-mcp": "dist/index.js"
+    "systemone-mcp": "bin/systemone-mcp.js"
   },
   "files": [
+    "bin",
+    "binaries",
     "dist",
     "README.md",
     "LICENSE"
@@ -39,7 +41,7 @@
     "build": "tsc",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "start": "node dist/index.js",
+    "start": "node bin/systemone-mcp.js",
     "dev": "tsx src/index.ts",
     "prepare": "npm run build",
     "prepack": "npm run build",

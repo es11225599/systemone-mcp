@@ -3,6 +3,11 @@ name: Publish to npm
 # Manual only. Bump `version` in package.json, commit, then run this from the
 # Actions tab. Nothing publishes on push.
 #
+# Builds the Rust server for all supported platforms, bundles the binaries into
+# the single @es11225599/systemone-mcp npm package (bin/systemone-mcp.js picks
+# the matching binary, falling back to the TypeScript build on unsupported
+# platforms), then publishes.
+#
 # Uses npm trusted publishing (OIDC) — there is no npm token and no
 # NPM_TOKEN secret. Before this can work, the package must exist on npm and a
 # trusted publisher must be configured for this repo + workflow filename:
@@ -35,11 +40,126 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  build-binaries:
+    name: build ${{ matrix.platform_arch }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform_arch: linux-x64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl
+            build_tool: cross
+            exe: ""
+          - platform_arch: linux-arm64
+            os: ubuntu-latest
+            target: aarch64-unknown-linux-musl
+            build_tool: cross
+            exe: ""
+          - platform_arch: darwin-x64
+            os: macos-latest
+            target: x86_64-apple-darwin
+            build_tool: cargo
+            exe: ""
+          - platform_arch: darwin-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+            build_tool: cargo
+            exe: ""
+          - platform_arch: win32-x64
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            build_tool: cargo
+            exe: ".exe"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install cross
+        if: matrix.build_tool == 'cross'
+        uses: taiki-e/install-action@cross
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      - name: Build
+        shell: bash
+        run: |
+          if [ "${{ matrix.build_tool }}" = "cross" ]; then
+            cross build --release --locked --target "${{ matrix.target }}"
+          else
+            cargo build --release --locked --target "${{ matrix.target }}"
+          fi
+
+      - name: Stage binary
+        shell: bash
+        run: |
+          dir="staging/${{ matrix.platform_arch }}"
+          mkdir -p "$dir"
+          src="target/${{ matrix.target }}/release/systemone-mcp${{ matrix.exe }}"
+          cp "$src" "$dir/systemone-mcp${{ matrix.exe }}"
+          if [ "${{ matrix.exe }}" = "" ]; then
+            chmod +x "$dir/systemone-mcp"
+          fi
+
+      - name: Upload binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: binary-${{ matrix.platform_arch }}
+          path: staging/
+          if-no-files-found: error
+          retention-days: 1
+
   publish:
+    needs: build-binaries
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Download prebuilt binaries
+        uses: actions/download-artifact@v4
+        with:
+          pattern: binary-*
+          path: binaries
+          merge-multiple: true
+
+      - name: Verify prebuilt binaries
+        run: |
+          find binaries -type f ! -name '*.exe' -exec chmod +x {} +
+          for dir in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+            test -x "binaries/$dir/systemone-mcp" || {
+              echo "::error::missing or non-executable binaries/$dir/systemone-mcp"
+              exit 1
+            }
+          done
+          test -f binaries/win32-x64/systemone-mcp.exe || {
+            echo "::error::missing binaries/win32-x64/systemone-mcp.exe"
+            exit 1
+          }
+          find binaries -type f | sort
+
+      # Run before `npm ci` (which builds dist/): with no dist/ present this
+      # proves the launcher actually starts the bundled Rust binary.
+      - name: Smoke test npm launcher (bundled Rust binary)
+        run: |
+          set -euo pipefail
+          printf '%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"0"}}}' \
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+            | node bin/systemone-mcp.js > launcher.out
+          cat launcher.out
+          VERSION=$(node -p "require('./package.json').version")
+          grep -q '"name":"systemone-mcp"' launcher.out
+          grep -q "\"version\":\"$VERSION\"" launcher.out
 
       - name: Set up Node
         uses: actions/setup-node@v4
@@ -60,6 +180,19 @@ jobs:
 
       - name: Test
         run: npm test
+
+      - name: Verify package includes binaries
+        run: |
+          set -euo pipefail
+          npm pack --dry-run 2>&1 | tee npm-pack.log
+          grep -q 'bin/systemone-mcp.js' npm-pack.log
+          for dir in linux-x64 linux-arm64 darwin-x64 darwin-arm64; do
+            grep -q "binaries/$dir/systemone-mcp" npm-pack.log || {
+              echo "::error::npm package would miss binaries/$dir/systemone-mcp"
+              exit 1
+            }
+          done
+          grep -q 'binaries/win32-x64/systemone-mcp.exe' npm-pack.log
 
       - name: Check version is not already published
         run: |
