@@ -1,16 +1,22 @@
 name: Publish to npm
 
-# Manual only. Bump `version` in package.json, commit, then run this from the
-# Actions tab. Nothing publishes on push.
+# Manual only. Nothing runs on push or tag.
 #
-# Builds the Rust server for all supported platforms, bundles the binaries into
-# the single @es11225599/systemone-mcp npm package (bin/systemone-mcp.js picks
-# the matching binary, falling back to the TypeScript build on unsupported
-# platforms), then publishes.
+# This single workflow:
+#   1. builds the Rust server for all supported platforms,
+#   2. bundles the binaries into the @es11225599/systemone-mcp npm package
+#      (bin/systemone-mcp.js picks the matching binary, falling back to the
+#      TypeScript build on unsupported platforms),
+#   3. creates/updates GitHub Release v<package version> with archives, and
+#   4. publishes the package to npm.
+#
+# Run it with `dry_run` checked first: it builds, tests and validates the
+# package without creating a release or publishing. Uncheck `dry_run` to do
+# the real release.
 #
 # Uses npm trusted publishing (OIDC) — there is no npm token and no
-# NPM_TOKEN secret. Before this can work, the package must exist on npm and a
-# trusted publisher must be configured for this repo + workflow filename:
+# NPM_TOKEN secret. The package must exist on npm and a trusted publisher must
+# be configured for this repo + workflow filename:
 #   npmjs.com -> Packages -> @es11225599/systemone-mcp -> Settings
 #   -> Trusted Publisher -> GitHub Actions
 #      Organization or user: es11225599
@@ -23,18 +29,19 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Validate the package without publishing it to npm"
+        description: "Validate only — do not create the GitHub Release or publish to npm"
         type: boolean
         required: false
         default: true
 
 permissions:
-  contents: read
+  # GitHub Release creation/upload.
+  contents: write
   # Required: this is what lets GitHub mint the OIDC token npm exchanges for
   # a short-lived publish token.
   id-token: write
 
-# Never let two publishes race for the same version.
+# Never let two releases/publishes race for the same version.
 concurrency:
   group: npm-publish
   cancel-in-progress: false
@@ -147,6 +154,17 @@ jobs:
           }
           find binaries -type f | sort
 
+      - name: Verify package and crate versions match
+        run: |
+          set -euo pipefail
+          NPM_VERSION=$(node -p "require('./package.json').version")
+          CARGO_VERSION=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)
+          echo "npm=$NPM_VERSION cargo=$CARGO_VERSION tag=v$NPM_VERSION"
+          test "$NPM_VERSION" = "$CARGO_VERSION" || {
+            echo "::error::package.json version ($NPM_VERSION) and Cargo.toml version ($CARGO_VERSION) must match"
+            exit 1
+          }
+
       # Run before `npm ci` (which builds dist/): with no dist/ present this
       # proves the launcher actually starts the bundled Rust binary.
       - name: Smoke test npm launcher (bundled Rust binary)
@@ -207,6 +225,58 @@ jobs:
       - name: Dry run
         if: ${{ inputs.dry_run }}
         run: npm publish --access public --dry-run
+
+      - name: Build GitHub Release archives
+        if: ${{ !inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          while read -r platform target; do
+            stage="release-stage/$target"
+            mkdir -p "$stage"
+            cp "binaries/$platform/systemone-mcp" "$stage/"
+            chmod +x "$stage/systemone-mcp"
+            tar -C "$stage" -czf "release-assets/systemone-mcp-$target.tar.gz" systemone-mcp
+          done <<'EOF'
+          linux-x64 x86_64-unknown-linux-musl
+          linux-arm64 aarch64-unknown-linux-musl
+          darwin-x64 x86_64-apple-darwin
+          darwin-arm64 aarch64-apple-darwin
+          EOF
+
+          windows_stage="release-stage/x86_64-pc-windows-msvc"
+          mkdir -p "$windows_stage"
+          cp binaries/win32-x64/systemone-mcp.exe "$windows_stage/"
+          (
+            cd "$windows_stage"
+            zip -q "../../release-assets/systemone-mcp-x86_64-pc-windows-msvc.zip" systemone-mcp.exe
+          )
+
+          (
+            cd release-assets
+            sha256sum ./* > SHA256SUMS
+          )
+          ls -lh release-assets
+
+      # Create or update the release so a retry after an npm failure can reuse
+      # the same version without failing on an existing release.
+      - name: Create/update GitHub Release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v$VERSION"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; updating assets."
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --target "$GITHUB_SHA" \
+              --title "$TAG" \
+              --generate-notes
+          fi
 
       # No NODE_AUTH_TOKEN: npm authenticates via OIDC automatically here.
       # Provenance is generated automatically for trusted publishes, so there

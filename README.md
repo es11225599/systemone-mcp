@@ -106,7 +106,7 @@ cargo install --path .
 cargo install --git https://github.com/es11225599/systemone-mcp
 ```
 
-Prebuilt Linux / macOS / Windows archives are attached to GitHub Releases by the release workflow when a `v*` tag is pushed.
+Prebuilt Linux / macOS / Windows archives are attached to GitHub Releases by the manual `Publish to npm` workflow (see [Release & publish](#release--publish-maintainers)).
 
 #### Run without installing (`cargo run`)
 
@@ -222,6 +222,16 @@ cargo fmt --all -- --check
 ```
 
 For TypeSafe cloud / Kev / Laya, set `SYSTEMONE_API_KEY` and point `SYSTEMONE_BASE_URL` at that backend (in the MCP client `env` or your shell).
+
+## Release & publish (maintainers)
+
+Releases are manual: pushing a branch or tag does not publish anything and does not create a GitHub Release.
+
+1. Bump the version in `package.json` and `Cargo.toml` (keep them equal), refresh `package-lock.json` if needed, and commit.
+2. From the Actions tab on `main`, run **Publish to npm** (`publish-npm.yml`) with `dry_run` left checked. It builds all platform binaries, checks versions, runs the smoke test, npm tests and packaging checks without side effects.
+3. Run it again with `dry_run` unchecked. The same workflow creates or updates GitHub Release `v<version>` with the binary archives and `SHA256SUMS`, then publishes `@es11225599/systemone-mcp@<version>` to npm via trusted publishing.
+
+The npm trusted publisher must stay configured for workflow filename `publish-npm.yml`.
 
 ## Manual parity
 
