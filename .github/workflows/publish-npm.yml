@@ -1,31 +1,23 @@
-name: Publish release
+name: Publish to npm
 
-# Manual only. Nothing runs on push or tag.
+# Manual only. Nothing runs on push or tag. Publishes npm only — for
+# crates.io there is a separate manual workflow: publish-crates.yml.
 #
-# This single workflow:
+# This workflow:
 #   1. builds the Rust server for all supported platforms,
 #   2. bundles the binaries into the @es11225599/systemone-mcp npm package
 #      (bin/systemone-mcp.js picks the matching binary, falling back to the
 #      TypeScript build on unsupported platforms),
-#   3. publishes the crate to crates.io (systemone-mcp@<version>; skipped if
-#      that version is already published, so a re-run after a later failure
-#      is safe — disable with the publish_crates input),
-#   4. creates/updates GitHub Release v<package version> with archives, and
-#   5. publishes the package to npm.
+#   3. creates/updates GitHub Release v<package version> with archives, and
+#   4. publishes the package to npm.
 #
 # Run it with `dry_run` checked first: it builds, tests and validates the
-# package (including `cargo publish --dry-run`) without creating a release
-# or publishing anywhere. Uncheck `dry_run` to do the real release.
+# package without creating a release or publishing. Uncheck `dry_run` to do
+# the real release.
 #
-# crates.io: add a crates.io API token as the CARGO_REGISTRY_TOKEN secret
-# (Settings -> Secrets and variables -> Actions). The token needs permission
-# to publish `systemone-mcp`. Real runs fail early with a clear error if the
-# secret is missing; re-run with publish_crates disabled to skip crates.io.
-#
-# npm: trusted publishing (OIDC) — there is no npm token and no NPM_TOKEN
-# secret. The package must exist on npm and a trusted publisher must be
-# configured for this repo + workflow filename (the filename stays
-# publish-npm.yml even though the workflow now also publishes crates.io):
+# Uses npm trusted publishing (OIDC) — there is no npm token and no
+# NPM_TOKEN secret. The package must exist on npm and a trusted publisher must
+# be configured for this repo + workflow filename:
 #   npmjs.com -> Packages -> @es11225599/systemone-mcp -> Settings
 #   -> Trusted Publisher -> GitHub Actions
 #      Organization or user: es11225599
@@ -38,12 +30,7 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: "Validate only — do not create the GitHub Release or publish to npm/crates.io"
-        type: boolean
-        required: false
-        default: true
-      publish_crates:
-        description: "Also publish to crates.io (needs CARGO_REGISTRY_TOKEN secret)"
+        description: "Validate only — do not create the GitHub Release or publish to npm"
         type: boolean
         required: false
         default: true
@@ -178,61 +165,6 @@ jobs:
             echo "::error::package.json version ($NPM_VERSION) and Cargo.toml version ($CARGO_VERSION) must match"
             exit 1
           }
-
-      - name: Set up Rust (crates.io)
-        if: ${{ inputs.publish_crates }}
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Cache cargo (crates.io)
-        if: ${{ inputs.publish_crates }}
-        uses: Swatinem/rust-cache@v2
-        with:
-          key: crates-publish
-
-      # Idempotent re-runs: if this version is already on crates.io (e.g. a
-      # previous run published the crate but failed later), skip re-publishing
-      # instead of failing — cargo publish rejects duplicate versions.
-      - name: Check crates.io for version
-        if: ${{ inputs.publish_crates && !inputs.dry_run }}
-        id: crates
-        run: |
-          set -euo pipefail
-          VERSION=$(node -p "require('./package.json').version")
-          CODE=$(curl -s -o /dev/null -w '%{http_code}' \
-            -H 'User-Agent: systemone-mcp-release (https://github.com/es11225599/systemone-mcp)' \
-            "https://crates.io/api/v1/crates/systemone-mcp/$VERSION")
-          echo "crates.io systemone-mcp@$VERSION -> HTTP $CODE"
-          if [ "$CODE" = "200" ]; then
-            echo "already_published=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "already_published=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Verify crates.io token
-        if: ${{ inputs.publish_crates && !inputs.dry_run && steps.crates.outputs.already_published != 'true' }}
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: |
-          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
-            echo "::error::CARGO_REGISTRY_TOKEN secret is not set. Create a crates.io API token and add it under Settings -> Secrets and variables -> Actions, or re-run with publish_crates disabled."
-            exit 1
-          fi
-
-      - name: crates.io dry run (cargo publish --dry-run)
-        if: ${{ inputs.publish_crates && inputs.dry_run }}
-        run: cargo publish --locked --dry-run
-
-      - name: Publish to crates.io
-        if: ${{ inputs.publish_crates && !inputs.dry_run && steps.crates.outputs.already_published != 'true' }}
-        env:
-          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
-        run: cargo publish --locked
-
-      - name: Skip crates.io publish (already published)
-        if: ${{ inputs.publish_crates && !inputs.dry_run && steps.crates.outputs.already_published == 'true' }}
-        run: |
-          VERSION=$(node -p "require('./package.json').version")
-          echo "systemone-mcp@$VERSION is already on crates.io; skipping cargo publish."
 
       # Run before `npm ci` (which builds dist/): with no dist/ present this
       # proves the launcher actually starts the bundled Rust binary.

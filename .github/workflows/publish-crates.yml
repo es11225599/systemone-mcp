@@ -1,0 +1,114 @@
+name: Publish to crates.io
+
+# Manual only. Nothing runs on push or tag. Publishes crates.io only — for
+# npm (+ GitHub Release) there is a separate manual workflow: publish-npm.yml.
+#
+# This workflow:
+#   1. verifies package.json and Cargo.toml versions match,
+#   2. runs the Rust tests,
+#   3. checks whether systemone-mcp@<version> is already on crates.io, and
+#   4. publishes it with cargo publish (skipped if already published, so a
+#      re-run is safe — cargo publish rejects duplicate versions).
+#
+# Run it with `dry_run` checked first: it runs the tests and
+# `cargo publish --dry-run` without publishing anything. Uncheck `dry_run`
+# to do the real publish.
+#
+# One-time setup: create a crates.io API token and add it as the
+# CARGO_REGISTRY_TOKEN secret (Settings -> Secrets and variables -> Actions).
+# The token needs permission to publish `systemone-mcp`. Real runs fail
+# early with a clear error if the secret is missing; dry runs work without it.
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Validate only — do not publish to crates.io"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: read
+
+# Never let two crates.io publishes race for the same version.
+concurrency:
+  group: crates-publish
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node (version check only)
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Verify package and crate versions match
+        run: |
+          set -euo pipefail
+          NPM_VERSION=$(node -p "require('./package.json').version")
+          CARGO_VERSION=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)
+          echo "npm=$NPM_VERSION cargo=$CARGO_VERSION"
+          test "$NPM_VERSION" = "$CARGO_VERSION" || {
+            echo "::error::package.json version ($NPM_VERSION) and Cargo.toml version ($CARGO_VERSION) must match"
+            exit 1
+          }
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: crates-publish
+
+      - name: Test
+        run: cargo test --locked
+
+      - name: Check crates.io for version
+        id: crates
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          CODE=$(curl -s -o /dev/null -w '%{http_code}' \
+            -H 'User-Agent: systemone-mcp-release (https://github.com/es11225599/systemone-mcp)' \
+            "https://crates.io/api/v1/crates/systemone-mcp/$VERSION")
+          echo "crates.io systemone-mcp@$VERSION -> HTTP $CODE"
+          if [ "$CODE" = "200" ]; then
+            echo "already_published=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "already_published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify crates.io token
+        if: ${{ !inputs.dry_run && steps.crates.outputs.already_published != 'true' }}
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: |
+          if [ -z "$CARGO_REGISTRY_TOKEN" ]; then
+            echo "::error::CARGO_REGISTRY_TOKEN secret is not set. Create a crates.io API token and add it under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+      - name: Dry run (cargo publish --dry-run)
+        if: ${{ inputs.dry_run && steps.crates.outputs.already_published != 'true' }}
+        run: cargo publish --locked --dry-run
+
+      - name: Publish to crates.io
+        if: ${{ !inputs.dry_run && steps.crates.outputs.already_published != 'true' }}
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+        run: cargo publish --locked
+
+      - name: Skip publish (already published)
+        if: ${{ steps.crates.outputs.already_published == 'true' }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "systemone-mcp@$VERSION is already on crates.io; skipping cargo publish."

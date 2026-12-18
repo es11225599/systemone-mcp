@@ -281,16 +281,16 @@ For TypeSafe cloud / Kev / Laya, set `SYSTEMONE_API_KEY` and point `SYSTEMONE_BA
 
 ## Release & publish (maintainers)
 
-Releases are manual: pushing a branch or tag does not publish anything and does not create a GitHub Release.
+Releases are manual: pushing a branch or tag does not publish anything and does not create a GitHub Release. There are two independent manual workflows on `main` — run whichever you need (or both, in any order); neither triggers the other:
 
-1. Bump the version in `package.json` and `Cargo.toml` (keep them equal), refresh `package-lock.json` if needed, and commit.
-2. From the Actions tab on `main`, run **Publish release** (`publish-npm.yml`) with `dry_run` left checked. It builds all platform binaries, checks versions, runs the smoke test, npm tests, packaging checks and `cargo publish --dry-run` without side effects.
-3. Run it again with `dry_run` unchecked. The same workflow publishes `systemone-mcp@<version>` to crates.io (skipped if that version is already on crates.io, so a re-run after a later failure is safe), creates or updates GitHub Release `v<version>` with the binary archives and `SHA256SUMS`, then publishes `@es11225599/systemone-mcp@<version>` to npm via trusted publishing.
+1. Bump the version in `package.json` and `Cargo.toml` (keep them equal — both workflows verify this), refresh `package-lock.json` if needed, and commit.
+2. **npm only** — from the Actions tab on `main`, run **Publish to npm** (`publish-npm.yml`) with `dry_run` left checked. It builds all platform binaries, runs the smoke test, npm tests and packaging checks without side effects. Run it again with `dry_run` unchecked to create or update GitHub Release `v<version>` with the binary archives and `SHA256SUMS`, then publish `@es11225599/systemone-mcp@<version>` to npm via trusted publishing.
+3. **crates.io only** — run **Publish to crates.io** (`publish-crates.yml`) with `dry_run` left checked. It runs `cargo test --locked` and `cargo publish --dry-run` without publishing anything. Run it again with `dry_run` unchecked to publish `systemone-mcp@<version>` to crates.io (skipped if that version is already on crates.io, so a re-run is safe). This workflow does not touch npm or GitHub Releases.
 
 One-time setup:
 
 - npm: the trusted publisher must stay configured for workflow filename `publish-npm.yml`.
-- crates.io: create a crates.io API token and add it as the `CARGO_REGISTRY_TOKEN` secret under *Settings → Secrets and variables → Actions*. The token needs permission to publish `systemone-mcp` (for the first publish, a token with publish scope on new crates). Until the secret is configured, re-run with the `publish_crates` input unchecked to release to GitHub + npm only.
+- crates.io: create a crates.io API token and add it as the `CARGO_REGISTRY_TOKEN` secret under *Settings → Secrets and variables → Actions*. The token needs permission to publish `systemone-mcp` (for the first publish, a token with publish scope on new crates). Dry runs work without the secret.
 
 ## Manual parity
 
