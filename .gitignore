@@ -1,3 +1,9 @@
+# Rust build output
+/target/
+
+# Prebuilt binaries staged into the npm package (built by the publish workflow)
+/binaries/
+
 # Logs
 logs
 *.log
